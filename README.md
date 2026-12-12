@@ -1,37 +1,39 @@
+🇧🇷 [Versão em Português](README.pt-BR.md)
+
 # mac-conector
 
-Scripts leves de shell (zsh) e AppleScript que ficam por cima do acesso nativo do Grok Bot ao terminal do Mac. Com eles, o Grok Bot consegue:
+Lightweight shell (zsh) and AppleScript scripts that sit on top of Grok Bot's native access to the Mac terminal. With them, Grok Bot can:
 
-- **tirar print da tela** (`print.sh`);
-- **ler informações do Mac** sem mudar nada: Wi-Fi, bateria, armazenamento, versão, telas, compartilhamento e Tailscale (`ler.sh`);
-- **abrir painéis dos Ajustes do Sistema** pelo nome (`abrir-ajuste.sh`);
-- **ler a janela da frente** (app, título, botões e campos) e, com o seu OK, trazer um app para a frente, clicar ou digitar usando a Acessibilidade do macOS (`ui.sh`);
-- **usar uma senha guardada no Chaveiro do macOS**, só quando você pedir, para digitar num campo ou no `sudo`, sem gravar a senha em arquivo (`senha.sh`).
+- **take a screenshot** (`print.sh`);
+- **read information about the Mac** without changing anything: Wi-Fi, battery, storage, version, displays, sharing and Tailscale (`ler.sh`);
+- **open System Settings panels** by name (`abrir-ajuste.sh`);
+- **read the front window** (app, title, buttons and fields) and, with your OK, bring an app to the front, click or type using macOS Accessibility (`ui.sh`);
+- **use a password stored in the macOS Keychain**, only when you ask, to type it into a field or into `sudo`, without writing the password to a file (`senha.sh`).
 
-Não instala nada e não usa Homebrew nem npm: só ferramentas que já vêm no macOS.
+It installs nothing and doesn't use Homebrew or npm: only tools that already come with macOS.
 
-## O que você precisa
+## What you need
 
-- macOS (os Ajustes foram mapeados no macOS 27; em versões anteriores algum painel pode abrir em outro lugar).
-- O app do Grok Bot instalado e aberto no Mac, que é por onde os comandos chegam ao terminal.
+- macOS (the Settings panels were mapped on macOS 27; on earlier versions a panel may open somewhere else).
+- The Grok Bot app installed and open on the Mac, which is how commands reach the terminal.
 
-## Permissões do macOS
+## macOS permissions
 
-Em **Ajustes do Sistema → Privacidade e Segurança**:
+In **System Settings → Privacy & Security**:
 
-1. **Gravação de Tela e Áudio do Sistema** → ligue o Grok Bot. Necessário para o `print.sh`.
-2. **Controle do Dispositivo e Acesso a Dados** → ligue o Grok Bot. É a permissão que antes se chamava Acessibilidade, necessária para ler botões, clicar e digitar (`ui.sh` e `senha.sh digitar`). Se o Grok Bot não aparecer na lista, use o botão **+** para adicioná-lo.
+1. **Screen & System Audio Recording** → turn on Grok Bot. Required for `print.sh`.
+2. **Device Control and Data Access** → turn on Grok Bot. This is the permission formerly called Accessibility, required to read buttons, click and type (`ui.sh` and `senha.sh digitar`). If Grok Bot doesn't appear in the list, use the **+** button to add it.
 
-Atalhos para abrir esses painéis:
+Shortcuts to open these panels:
 
 ```
 ./abrir-ajuste.sh gravacao-tela
 ./abrir-ajuste.sh controle-dispositivo
 ```
 
-Depois de liberar uma permissão, pode ser preciso fechar e abrir o Grok Bot de novo.
+After granting a permission, you may need to quit and reopen Grok Bot.
 
-## Como instalar
+## How to install
 
 ```
 git clone https://github.com/fabaor/mac-conector.git
@@ -39,13 +41,13 @@ cd mac-conector
 chmod +x *.sh
 ```
 
-Você pode colocar a pasta em qualquer lugar. Os scripts acham os arquivos auxiliares (`ui.applescript` e `senha-digitar.js`) pela própria pasta, então funcionam de qualquer diretório.
+You can put the folder anywhere. The scripts find their helper files (`ui.applescript` and `senha-digitar.js`) relative to their own folder, so they work from any directory.
 
-## Uso
+## Usage
 
 ### `print.sh`
 
-Tira um print da tela (sem som), reduz para no máximo 1400 px e salva em `~/.grokbot-tmp/print.png`.
+Takes a screenshot (silently), scales it down to at most 1400 px and saves it to `~/.grokbot-tmp/print.png`.
 
 ```
 ./print.sh
@@ -54,7 +56,7 @@ Tira um print da tela (sem som), reduz para no máximo 1400 px e salva em `~/.gr
 
 ### `ler.sh`
 
-Só lê informações, sem mudar nada.
+Only reads information, without changing anything.
 
 ```
 ./ler.sh lista
@@ -63,13 +65,13 @@ Só lê informações, sem mudar nada.
 ./ler.sh tudo
 ```
 
-Temas: `wifi`, `bateria`, `armazenamento`, `versao`, `tela`, `compartilhamento`, `tailscale`, `tudo`.
+Topics: `wifi`, `bateria`, `armazenamento`, `versao`, `tela`, `compartilhamento`, `tailscale`, `tudo`.
 
-O nome da rede Wi-Fi pode vir oculto pelo macOS, mesmo com a conexão ativa. O tema `tailscale` mostra o status da sua rede Tailscale (nomes e endereços dos aparelhos), então não compartilhe essa saída publicamente.
+The Wi-Fi network name may be hidden by macOS, even when connected. The `tailscale` topic shows the status of your Tailscale network (device names and addresses), so don't share that output publicly.
 
 ### `abrir-ajuste.sh`
 
-Abre um painel dos Ajustes do Sistema pelo nome.
+Opens a System Settings panel by name.
 
 ```
 ./abrir-ajuste.sh lista
@@ -78,19 +80,19 @@ Abre um painel dos Ajustes do Sistema pelo nome.
 ./abrir-ajuste.sh controle-dispositivo
 ```
 
-Nomes: `wifi`, `bluetooth`, `rede`, `bateria`, `tela` (ou `telas`), `som`, `notificacoes`, `privacidade`, `acessibilidade`, `gravacao-tela`, `controle-dispositivo`, `compartilhamento`, `geral`, `atualizacao`, `armazenamento`, `usuarios`, `teclado`, `mouse`, `trackpad`, `dock`, `aparencia`, `login` (ou `itens-inicio`), `vpn`, `icloud`, `apple-id`.
+Names: `wifi`, `bluetooth`, `rede`, `bateria`, `tela` (or `telas`), `som`, `notificacoes`, `privacidade`, `acessibilidade`, `gravacao-tela`, `controle-dispositivo`, `compartilhamento`, `geral`, `atualizacao`, `armazenamento`, `usuarios`, `teclado`, `mouse`, `trackpad`, `dock`, `aparencia`, `login` (or `itens-inicio`), `vpn`, `icloud`, `apple-id`.
 
-Atenção aos três que se confundem:
+Watch out for the three that are easy to mix up:
 
-- `acessibilidade` abre o painel **Acessibilidade** (VoiceOver, zoom etc.).
-- `controle-dispositivo` abre **Controle do Dispositivo e Acesso a Dados**, em Privacidade e Segurança.
-- `gravacao-tela` abre **Gravação do Áudio do Sistema e da Tela**, no mesmo lugar.
+- `acessibilidade` opens the **Accessibility** panel (VoiceOver, zoom, etc.).
+- `controle-dispositivo` opens **Device Control and Data Access**, under Privacy & Security.
+- `gravacao-tela` opens **Screen & System Audio Recording**, in the same place.
 
-O painel `mouse` só aparece nos Ajustes quando um mouse está conectado.
+The `mouse` panel only appears in Settings when a mouse is connected.
 
 ### `ui.sh`
 
-Lê ou usa a janela que está na frente.
+Reads or uses the window that is in front.
 
 ```
 ./ui.sh janela
@@ -99,21 +101,21 @@ Lê ou usa a janela que está na frente.
 ./ui.sh digitar "texto"
 ```
 
-`janela` lista o app da frente, o nome da janela e os botões e elementos visíveis (lista cortada em 200 itens; campos de senha aparecem sem o valor). Nos Ajustes do Sistema, os itens da barra lateral quase nunca expõem o nome; o script traduz o identificador, então `Geral`, `Wi-Fi`, `Privacidade e Seguranca` etc. aparecem e podem ser clicados.
+`janela` lists the front app, the window title and the visible buttons and elements (the list is cut off at 200 items; password fields appear without their value). In System Settings, the sidebar items almost never expose their name; the script translates the identifier, so `Geral`, `Wi-Fi`, `Privacidade e Seguranca` etc. show up and can be clicked.
 
-`ativar` traz um app para a frente. Use isso antes de clicar, para não acertar outra janela.
+`ativar` brings an app to the front. Use it before clicking, so you don't hit another window.
 
 ### `senha.sh`
 
-Usa uma senha que **você mesmo** guardou no Chaveiro do macOS e, só quando você pedir, digita no campo da frente ou usa no `sudo`.
+Uses a password that **you yourself** stored in the macOS Keychain and, only when you ask, types it into the front field or uses it with `sudo`.
 
-Primeiro, guarde a senha no Terminal. O Mac pede a senha e ela não aparece na tela nem no chat:
+First, store the password in Terminal. The Mac asks for the password, and it doesn't appear on screen or in the chat:
 
 ```
 security add-generic-password -a "$USER" -s mac-conector-senha -w
 ```
 
-Depois:
+Then:
 
 ```
 ./senha.sh digitar
@@ -121,32 +123,32 @@ Depois:
 ./senha.sh sudo <comando...>
 ```
 
-`digitar` coloca a senha no campo que estiver selecionado. `--enter` aperta Return no final. `sudo` encaminha a senha para um comando administrativo.
+`digitar` puts the password into the currently selected field. `--enter` presses Return at the end. `sudo` passes the password to an administrative command.
 
-A senha nunca é impressa, gravada em arquivo nem passada na linha de comando: ela vai pelo stdin.
+The password is never printed, written to a file or passed on the command line: it goes through stdin.
 
-Se quiser outro nome de item no Chaveiro, defina as variáveis:
+If you want a different Keychain item name, set these variables:
 
 ```
-export MAC_CONECTOR_KEYCHAIN_ITEM="outro-nome"      # padrão: mac-conector-senha
-export MAC_CONECTOR_KEYCHAIN_ACCOUNT="$USER"        # padrão: o usuário atual
+export MAC_CONECTOR_KEYCHAIN_ITEM="outro-nome"      # default: mac-conector-senha
+export MAC_CONECTOR_KEYCHAIN_ACCOUNT="$USER"        # default: the current user
 ```
 
-Para trocar ou remover a senha guardada:
+To change or remove the stored password:
 
 ```
 security delete-generic-password -a "$USER" -s mac-conector-senha
 ```
 
-Janelas de administrador do macOS às vezes recusam digitação automática; nesse caso use o `sudo` deste script, ou digite você mesmo.
+macOS administrator dialogs sometimes reject automatic typing; in that case use this script's `sudo`, or type it yourself.
 
-## Segurança
+## Security
 
-- **Nunca coloque senhas, tokens ou chaves em arquivos** do projeto, prints ou chats. A senha fica só no Chaveiro.
-- Ler a tela, abrir um painel dos Ajustes e listar botões é inofensivo. **Clicar, digitar, mudar configurações, usar `sudo` ou a senha só deve acontecer com o seu OK explícito na hora.** Combine essa regra com o seu agente.
-- Prints e a saída do `ler.sh` podem mostrar dados pessoais (nomes, e-mails, redes, endereços). Revise antes de compartilhar.
-- O uso é por sua conta e risco. Este software é oferecido como está, sem garantia; veja a [licença MIT](LICENSE).
+- **Never put passwords, tokens or keys in project files**, screenshots or chats. The password stays only in the Keychain.
+- Reading the screen, opening a Settings panel and listing buttons is harmless. **Clicking, typing, changing settings, using `sudo` or the password should only happen with your explicit OK at that moment.** Agree on this rule with your agent.
+- Screenshots and `ler.sh` output may show personal data (names, emails, networks, addresses). Review them before sharing.
+- Use at your own risk. This software is provided as is, without warranty; see the [MIT license](LICENSE).
 
-## Licença
+## License
 
 [MIT](LICENSE)
