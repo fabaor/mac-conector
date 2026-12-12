@@ -1,0 +1,9 @@
+.DS_Store
+._*
+*.bak
+*.log
+*.tmp
+*.png
+*.jpg
+*.jpeg
+.grokbot-tmp/
