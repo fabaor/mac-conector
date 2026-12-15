@@ -286,7 +286,7 @@ func aApps(_ j: Json) throws -> Any {
 
 func aStatus(_ j: Json) throws -> Any {
     ["axTrusted": AXIsProcessTrusted(), "screenRecording": CGPreflightScreenCaptureAccess(),
-     "macos": ProcessInfo.processInfo.operatingSystemVersionString, "version": "0.1.0"]
+     "macos": ProcessInfo.processInfo.operatingSystemVersionString, "version": "0.2.1"]
 }
 
 func aOpenApp(_ j: Json) throws -> Any {
@@ -442,9 +442,140 @@ func targetPid(_ j: Json) throws -> pid_t? {
     return str(j, "app") == nil ? nil : try findApp(str(j, "app")).processIdentifier
 }
 
+
+// MARK: guardas de foco e verificacao (0.2.1)
+func hasSheet(_ w: AXUIElement) -> Bool { axChildren(w).contains { axString($0, "AXRole") == "AXSheet" } }
+
+// Dialogo/folha modal que bloqueia o app alvo (nil se nao achou). Com folha aberta, o AXFocusedWindow do app
+// e a propria AXSheet (visto no Editor de Texto, macOS 27), e a janela dona tem a AXSheet como filha.
+func dialogOver(_ ax: AXUIElement, _ tw: AXUIElement?) -> String? {
+    if let fw = asAX(axAttr(ax, "AXFocusedWindow")) {
+        let t = axString(fw, "AXTitle") ?? ""
+        let sub = axString(fw, "AXSubrole") ?? ""
+        if axString(fw, "AXRole") == "AXSheet" { return "folha (sheet) \"\(axString(fw, "AXIdentifier") ?? t)\"" }
+        if (axAttr(fw, "AXModal") as? Bool) == true { return "janela modal \"\(t)\"" }
+        if sub == "AXDialog" || sub == "AXSystemDialog" { return "\(sub) \"\(t)\"" }
+        if hasSheet(fw) { return "folha (sheet) em \"\(t)\"" }
+    }
+    if let w = tw, hasSheet(w) { return "folha (sheet) em \"\(axString(w, "AXTitle") ?? "")\"" }
+    return nil
+}
+
+// Janelas normais de OUTROS apps que cobrem o frame dado (da mais alta para a mais baixa), via CGWindowList
+// (nao precisa de Gravacao de Tela). Para na primeira janela do proprio app alvo.
+func coveringWindows(over frame: CGRect, target: pid_t) -> [(pid: pid_t, name: String, rect: CGRect)] {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    var out: [(pid: pid_t, name: String, rect: CGRect)] = []
+    for w in list {
+        guard (w[kCGWindowLayer as String] as? Int) == 0, (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+              let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+              let pid = w[kCGWindowOwnerPID as String] as? Int32 else { continue }
+        let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+        if r.width < 40 || r.height < 40 { continue }
+        let inter = r.intersection(frame)
+        if inter.isNull || inter.width * inter.height < frame.width * frame.height * 0.2 { continue }
+        if pid == target { break }
+        out.append((pid, (w[kCGWindowOwnerName as String] as? String) ?? "?", r))
+    }
+    return out
+}
+
+// Minimiza (AXMinimized) a janela de outro app com esse frame. Nunca fecha nem clica. Devolve o titulo, ou nil se nao deu.
+func minimizeWindow(pid: pid_t, rect: CGRect) -> String? {
+    for w in axWindows(AXUIElementCreateApplication(pid)) {
+        guard let f = axFrame(w), abs(f.origin.x - rect.origin.x) < 3, abs(f.origin.y - rect.origin.y) < 3,
+              abs(f.width - rect.width) < 3, abs(f.height - rect.height) < 3 else { continue }
+        if AXUIElementSetAttributeValue(w, "AXMinimized" as CFString, kCFBooleanTrue) == .success { return axString(w, "AXTitle") ?? "" }
+    }
+    return nil
+}
+
+func axIsFront(_ ax: AXUIElement) -> Bool { (axAttr(ax, "AXFrontmost") as? Bool) == true }
+func pump(_ s: Double) { RunLoop.current.run(until: Date(timeIntervalSinceNow: s)) }
+
+// Antes de type/key: so roda quando "app" vem no pedido (checkFocus:false desliga).
+// Se outro app esta na frente ou uma janela de outro app cobre a janela alvo, MINIMIZA essas janelas (nunca fecha,
+// nunca clica) e traz o app alvo para a frente. Dialogo/folha modal do proprio app nao da para minimizar: nao fecha
+// nada, so tenta trazer a janela alvo e, se ainda bloquear, falha explicando. Devolve o que foi feito.
+func frontGuard(_ j: Json) throws -> [String] {
+    guard let q = str(j, "app"), bool(j, "checkFocus", true) else { return [] }
+    let target = try findApp(q)
+    let tn = target.localizedName ?? q
+    let tpid = target.processIdentifier
+    let ax = AXUIElementCreateApplication(tpid)
+    let allowDialog = bool(j, "allowDialog", false)
+    var notes: [String] = []
+
+    let fw0 = asAX(axAttr(ax, "AXFocusedWindow"))
+    var tw = fw0
+    if let want = str(j, "expectWindow") {
+        guard let w = axWindows(ax).first(where: { fold(axString($0, "AXTitle") ?? "").contains(fold(want)) }) else {
+            throw MErr("nao ha janela \"\(want)\" em \(tn) (em foco: \"\(fw0.flatMap { axString($0, "AXTitle") } ?? "")\"). Nada foi enviado")
+        }
+        tw = w
+    } else if !allowDialog, let f = fw0, let mw = asAX(axAttr(ax, "AXMainWindow")), !CFEqual(mw, f) {
+        tw = mw
+    }
+    var needRaise = tw != nil && (fw0 == nil || !CFEqual(tw!, fw0!))
+
+    for _ in 0..<4 {
+        let blockers = tw.flatMap { axFrame($0) }.map { coveringWindows(over: $0, target: tpid) } ?? []
+        if blockers.isEmpty && axIsFront(ax) && !needRaise { break }
+        var stuck: [String] = []
+        for b in blockers {
+            if let t = minimizeWindow(pid: b.pid, rect: b.rect) {
+                let n = "minimizei a janela \"\(t)\" de \(b.name)"
+                if !notes.contains(n) { notes.append(n) }
+            } else { stuck.append("\(b.name) (\(frameArr(b.rect)))") }
+        }
+        if !stuck.isEmpty {
+            throw MErr("a janela de \(stuck.joined(separator: ", ")) cobre \(tn) e nao da para minimizar (sem botao de minimizar, ex.: dialogo do sistema). Nao fechei nem cliquei em nada. Nada foi enviado\(notes.isEmpty ? "" : ". Feito antes: " + notes.joined(separator: "; "))")
+        }
+        if target.isHidden { target.unhide(); notes.append("reexibi \(tn)") }
+        AXUIElementSetAttributeValue(ax, "AXFrontmost" as CFString, kCFBooleanTrue)
+        if let w = tw { AXUIElementPerformAction(w, "AXRaise" as CFString) }
+        needRaise = false
+        let t0 = nowMs()
+        while nowMs() - t0 < 1200 {
+            pump(0.05)
+            let cov = tw.flatMap { axFrame($0) }.map { coveringWindows(over: $0, target: tpid) } ?? []
+            if cov.isEmpty && axIsFront(ax) { break }
+        }
+    }
+    let still = tw.flatMap { axFrame($0) }.map { coveringWindows(over: $0, target: tpid) } ?? []
+    if !axIsFront(ax) || !still.isEmpty {
+        let who = NSWorkspace.shared.frontmostApplication?.localizedName ?? "desconhecido"
+        throw MErr("nao consegui trazer \(tn) para a frente (app da frente: \(who)\(still.isEmpty ? "" : "; ainda cobre: " + still.map { $0.name }.joined(separator: ", "))). Nada foi enviado\(notes.isEmpty ? "" : ". Feito: " + notes.joined(separator: "; "))")
+    }
+    if !allowDialog, let d = dialogOver(ax, tw) {
+        throw MErr("dialogo na frente em \(tn): \(d); nao da para minimizar. Nao fechei nem cliquei em nada; tentei trazer a janela alvo para a frente e o dialogo continua bloqueando. Nada foi digitado/enviado. Se o pedido e para esse dialogo, use allowDialog:true\(notes.isEmpty ? "" : ". Feito antes: " + notes.joined(separator: "; "))")
+    }
+    return notes
+}
+
+func axPid(_ j: Json) throws -> pid_t {
+    if let a = str(j, "app") { return try findApp(a).processIdentifier }
+    guard let f = NSWorkspace.shared.frontmostApplication else { throw MErr("nenhum app na frente") }
+    return f.processIdentifier
+}
+func focusedEl(_ pid: pid_t) -> AXUIElement? { asAX(axAttr(AXUIElementCreateApplication(pid), "AXFocusedUIElement")) }
+func valueText(_ el: AXUIElement) -> String? {
+    let v = axAttr(el, "AXValue")
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return "\(n)" }
+    return nil
+}
+func occurrences(_ s: String, _ t: String) -> Int { t.isEmpty ? 0 : s.components(separatedBy: t).count - 1 }
+
 func aType(_ j: Json) throws -> Any {
     guard let text = str(j, "text") else { throw MErr("falta text") }
     let pid = try targetPid(j)
+    let notes = try frontGuard(j)
+    let verify = bool(j, "verify", true)
+    let apid = try axPid(j)
+    let norm: (String) -> String = { $0.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
+    let want = norm(text)
+    let before = verify ? focusedEl(apid).flatMap { valueText($0) }.map(norm) : nil
     let units = Array(text.utf16)
     var i = 0
     while i < units.count {
@@ -459,7 +590,31 @@ func aType(_ j: Json) throws -> Any {
         i = end
         usleep(8_000)
     }
-    return ["typed": text.count] as Json
+    var d: Json = ["typed": text.count]
+    if !notes.isEmpty { d["minimizadas"] = notes }
+    if !verify { d["verified"] = false; d["reason"] = "verify:false"; return d }
+    if want.isEmpty { d["verified"] = true; return d }
+    let t0 = nowMs()
+    var last: String? = nil
+    var role = ""
+    var exposes = false
+    while true {
+        usleep(50_000)
+        guard let el = focusedEl(apid) else {
+            if nowMs() - t0 > 400 { d["verified"] = false; d["reason"] = "nao ha elemento focado para ler"; return d }
+            continue
+        }
+        role = axString(el, "AXRole") ?? ""
+        if role == "AXSecureTextField" { d["verified"] = false; d["reason"] = "campo de senha: nao lido"; return d }
+        if let v = valueText(el).map(norm) {
+            exposes = true; last = v
+            if occurrences(v, want) > occurrences(before ?? "", want) { d["verified"] = true; d["valueLength"] = v.count; return d }
+        }
+        if nowMs() - t0 > 400 { break }
+    }
+    if !exposes { d["verified"] = false; d["reason"] = "o elemento focado (\(role.isEmpty ? "?" : role)) nao expoe AXValue; nao deu para conferir"; return d }
+    let tail = String((last ?? "").suffix(80))
+    throw MErr("digitou \(text.count) caracteres, mas o texto nao apareceu no campo focado (\(role)); valor lido termina em: \"\(tail)\" (\((last ?? "").count) caracteres). O foco pode estar em outro lugar")
 }
 
 let keyCodes: [String: CGKeyCode] = [
@@ -487,12 +642,26 @@ func aKey(_ j: Json) throws -> Any {
         }
     }
     let pid = try targetPid(j)
+    let notes = try frontGuard(j)
+    let apid = try axPid(j)
+    let before = focusedEl(apid)
     for down in [true, false] {
         let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
         ev?.flags = flags
         post(ev, pid)
     }
-    return ["key": combo] as Json
+    var d: Json = ["key": combo]
+    if !notes.isEmpty { d["minimizadas"] = notes }
+    let t0 = nowMs()
+    var changed = false
+    while true {
+        usleep(50_000)
+        if let b = before, let a = focusedEl(apid) { changed = !CFEqual(a, b) } else { changed = (before == nil) != (focusedEl(apid) == nil) }
+        if changed || nowMs() - t0 > 300 { break }
+    }
+    d["focusChanged"] = changed
+    if bool(j, "expectFocusChange", false) && !changed { throw MErr("a tecla \(combo) foi enviada, mas o foco nao mudou de elemento (esperado expectFocusChange)") }
+    return d
 }
 
 func aClickAt(_ j: Json) throws -> Any {
