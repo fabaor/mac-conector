@@ -8,7 +8,8 @@ Lightweight shell (zsh) and AppleScript scripts that sit on top of Grok Bot's na
 - **read information about the Mac** without changing anything: Wi-Fi, battery, storage, version, displays, sharing and Tailscale (`ler.sh`);
 - **open System Settings panels** by name (`abrir-ajuste.sh`);
 - **read the front window** (app, title, buttons and fields) and, with your OK, bring an app to the front, click or type using macOS Accessibility (`ui.sh`);
-- **use a password stored in the macOS Keychain**, only when you ask, to type it into a field or into `sudo`, without writing the password to a file (`senha.sh`).
+- **use a password stored in the macOS Keychain**, only when you ask, to type it into a field or into `sudo`, without writing the password to a file (`senha.sh`);
+- **read and use any Mac app in milliseconds** through macOS Accessibility, with the native Swift helper `macax` (`nativo/`).
 
 It installs nothing and doesn't use Homebrew or npm: only tools that already come with macOS.
 
@@ -22,7 +23,7 @@ It installs nothing and doesn't use Homebrew or npm: only tools that already com
 In **System Settings → Privacy & Security**:
 
 1. **Screen & System Audio Recording** → turn on Grok Bot. Required for `print.sh`.
-2. **Device Control and Data Access** → turn on Grok Bot. This is the permission formerly called Accessibility, required to read buttons, click and type (`ui.sh` and `senha.sh digitar`). If Grok Bot doesn't appear in the list, use the **+** button to add it.
+2. **Device Control and Data Access** → turn on Grok Bot. This is the permission formerly called Accessibility, required to read buttons, click and type (`ui.sh`, `macax` and `senha.sh digitar`). If Grok Bot doesn't appear in the list, use the **+** button to add it.
 
 Shortcuts to open these panels:
 
@@ -141,6 +142,68 @@ security delete-generic-password -a "$USER" -s mac-conector-senha
 ```
 
 macOS administrator dialogs sometimes reject automatic typing; in that case use this script's `sudo`, or type it yourself.
+
+### `macax` (new, in Swift)
+
+`macax` is a native helper, written in Swift and using only Apple frameworks, that reads and uses any Mac app through the Accessibility (AX) tree. It does the same kind of thing as `ui.sh`, but much faster: `ui.sh` uses osascript/System Events and takes seconds (sometimes tens of seconds) to read a window, while `macax` answers in milliseconds and needs no background process.
+
+The source is in [`nativo/macax.swift`](nativo/macax.swift). The compiled binary is not in the repository: you build it on your Mac.
+
+**Build.** You need `swiftc`, which comes with the Xcode Command Line Tools (`xcode-select --install` if they aren't installed yet):
+
+```
+cd nativo
+swiftc -O -swift-version 5 macax.swift -o macax
+```
+
+**Permissions.** The same as `ui.sh`: **Device Control and Data Access** (formerly Accessibility) to read and use apps, and **Screen & System Audio Recording** only for the `ocr` action. The `status` action shows whether both are granted to whoever runs the command.
+
+**Format.** Each command is a JSON object, passed as an argument or through stdin. The answer is JSON too: `{"action","ok","ms","data"}` or `{"action","ok":false,"ms","error"}`. Use `--pretty` for easier reading.
+
+```
+cd nativo
+./macax '{"action":"status"}'
+./macax '{"action":"apps"}'
+./macax --pretty '{"action":"windows","app":"Finder"}'
+```
+
+**Actions:**
+
+| action | what it does |
+|---|---|
+| `status` | shows permissions and version |
+| `apps` | lists open apps |
+| `open_app` | opens an app and waits for its window |
+| `windows` | lists windows |
+| `tree` | shows the window's Accessibility tree |
+| `find` | finds elements by `role` and/or `title` text |
+| `press` | presses a button or item (`dry:true` only shows what it would press) |
+| `focus` | focuses an element or brings the app and window to the front |
+| `type` | types text |
+| `key` | presses a shortcut, such as `cmd+n`, `return` or `tab` |
+| `menu` | lists the menu bar; with `press:true` it runs the item |
+| `wait_for` | waits for an element to appear (or disappear) |
+| `enable_ax` | turns on full Accessibility in Electron apps (already automatic) |
+| `ocr` | reads on-screen text with Apple's Vision |
+| `click_at` | clicks a screen point (fallback for apps without Accessibility) |
+| `sleep` | waits a few milliseconds |
+
+**Batch.** Several steps in a single call. Top-level fields, such as `app`, are defaults for every step, and the batch stops at the first error (`stopOnError` is `true` by default):
+
+```
+./macax '{"action":"batch","app":"Ajustes","steps":[
+  {"action":"open_app"},
+  {"action":"press","role":"AXButton","title":"Geral","exact":true},
+  {"action":"wait_for","role":"AXButton","title":"Sobre"},
+  {"action":"find","role":"AXStaticText","limit":100}
+]}'
+```
+
+The exit code is 0 if everything succeeded, 1 if something failed and 2 if the JSON is invalid.
+
+Actions that change something (`press`, `type`, `key`, `click_at`, `menu` with `press:true`) follow the same rule as `ui.sh`: only with your explicit OK at that moment.
+
+Details of each action, how to target an element, examples and known limits are in [`nativo/README.pt-BR.md`](nativo/README.pt-BR.md) (in Portuguese).
 
 ## Security
 

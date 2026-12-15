@@ -8,7 +8,8 @@ Scripts leves de shell (zsh) e AppleScript que ficam por cima do acesso nativo d
 - **ler informações do Mac** sem mudar nada: Wi-Fi, bateria, armazenamento, versão, telas, compartilhamento e Tailscale (`ler.sh`);
 - **abrir painéis dos Ajustes do Sistema** pelo nome (`abrir-ajuste.sh`);
 - **ler a janela da frente** (app, título, botões e campos) e, com o seu OK, trazer um app para a frente, clicar ou digitar usando a Acessibilidade do macOS (`ui.sh`);
-- **usar uma senha guardada no Chaveiro do macOS**, só quando você pedir, para digitar num campo ou no `sudo`, sem gravar a senha em arquivo (`senha.sh`).
+- **usar uma senha guardada no Chaveiro do macOS**, só quando você pedir, para digitar num campo ou no `sudo`, sem gravar a senha em arquivo (`senha.sh`);
+- **ler e usar qualquer app do Mac em milissegundos** pela Acessibilidade do macOS, com o ajudante nativo `macax`, escrito em Swift (`nativo/`).
 
 Não instala nada e não usa Homebrew nem npm: só ferramentas que já vêm no macOS.
 
@@ -22,7 +23,7 @@ Não instala nada e não usa Homebrew nem npm: só ferramentas que já vêm no m
 Em **Ajustes do Sistema → Privacidade e Segurança**:
 
 1. **Gravação de Tela e Áudio do Sistema** → ligue o Grok Bot. Necessário para o `print.sh`.
-2. **Controle do Dispositivo e Acesso a Dados** → ligue o Grok Bot. É a permissão que antes se chamava Acessibilidade, necessária para ler botões, clicar e digitar (`ui.sh` e `senha.sh digitar`). Se o Grok Bot não aparecer na lista, use o botão **+** para adicioná-lo.
+2. **Controle do Dispositivo e Acesso a Dados** → ligue o Grok Bot. É a permissão que antes se chamava Acessibilidade, necessária para ler botões, clicar e digitar (`ui.sh`, `macax` e `senha.sh digitar`). Se o Grok Bot não aparecer na lista, use o botão **+** para adicioná-lo.
 
 Atalhos para abrir esses painéis:
 
@@ -141,6 +142,68 @@ security delete-generic-password -a "$USER" -s mac-conector-senha
 ```
 
 Janelas de administrador do macOS às vezes recusam digitação automática; nesse caso use o `sudo` deste script, ou digite você mesmo.
+
+### `macax` (novo, em Swift)
+
+O `macax` é um ajudante nativo, escrito em Swift e usando só frameworks da Apple, que lê e usa qualquer app do Mac pela árvore de Acessibilidade (AX). Ele faz o mesmo tipo de coisa que o `ui.sh`, mas muito mais rápido: o `ui.sh` usa osascript/System Events e leva segundos (às vezes dezenas de segundos) para ler uma janela, enquanto o `macax` responde em milissegundos e não precisa de nenhum processo rodando em segundo plano.
+
+O código-fonte fica em [`nativo/macax.swift`](nativo/macax.swift). O binário compilado não vem no repositório: você compila no seu Mac.
+
+**Compilar.** Precisa do `swiftc`, que vem com as Ferramentas de Linha de Comando do Xcode (`xcode-select --install`, se ainda não estiverem instaladas):
+
+```
+cd nativo
+swiftc -O -swift-version 5 macax.swift -o macax
+```
+
+**Permissões.** As mesmas do `ui.sh`: **Controle do Dispositivo e Acesso a Dados** (a antiga Acessibilidade) para ler e usar os apps, e **Gravação de Tela e Áudio do Sistema** só para a ação `ocr`. A ação `status` mostra se as duas estão liberadas para quem roda o comando.
+
+**Formato.** Cada comando é um JSON, passado como argumento ou pelo stdin. A resposta também é JSON: `{"action","ok","ms","data"}` ou `{"action","ok":false,"ms","error"}`. Use `--pretty` para ler mais fácil.
+
+```
+cd nativo
+./macax '{"action":"status"}'
+./macax '{"action":"apps"}'
+./macax --pretty '{"action":"windows","app":"Finder"}'
+```
+
+**Ações:**
+
+| ação | o que faz |
+|---|---|
+| `status` | mostra as permissões e a versão |
+| `apps` | lista os apps abertos |
+| `open_app` | abre um app e espera a janela aparecer |
+| `windows` | lista as janelas |
+| `tree` | mostra a árvore de Acessibilidade da janela |
+| `find` | procura elementos por tipo (`role`) e/ou texto (`title`) |
+| `press` | aperta um botão ou item (`dry:true` só mostra o que apertaria) |
+| `focus` | foca um elemento ou traz o app e a janela para a frente |
+| `type` | digita um texto |
+| `key` | aperta um atalho, como `cmd+n`, `return` ou `tab` |
+| `menu` | lista a barra de menus; com `press:true` executa o item |
+| `wait_for` | espera um elemento aparecer (ou sumir) |
+| `enable_ax` | liga a Acessibilidade completa em apps Electron (já é automático) |
+| `ocr` | lê o texto da tela com o Vision da Apple |
+| `click_at` | clica em um ponto da tela (plano B para apps sem Acessibilidade) |
+| `sleep` | espera alguns milissegundos |
+
+**Lote (batch).** Vários passos numa chamada só. Os campos de fora, como `app`, valem de padrão para todos os passos, e o lote para no primeiro erro (`stopOnError` é `true` por padrão):
+
+```
+./macax '{"action":"batch","app":"Ajustes","steps":[
+  {"action":"open_app"},
+  {"action":"press","role":"AXButton","title":"Geral","exact":true},
+  {"action":"wait_for","role":"AXButton","title":"Sobre"},
+  {"action":"find","role":"AXStaticText","limit":100}
+]}'
+```
+
+O código de saída é 0 se tudo deu certo, 1 se algo falhou e 2 se o JSON é inválido.
+
+As ações que mudam alguma coisa (`press`, `type`, `key`, `click_at`, `menu` com `press:true`) seguem a mesma regra do `ui.sh`: só com o seu OK explícito na hora.
+
+Detalhes de cada ação, como apontar para um elemento, exemplos e limites conhecidos estão em [`nativo/README.pt-BR.md`](nativo/README.pt-BR.md).
 
 ## Segurança
 
