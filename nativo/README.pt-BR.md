@@ -70,6 +70,8 @@ Resposta do lote: {"action":"batch","ok","ms","stoppedAt"?,"steps":[...]}. Códi
 | enable_ax | liga AXManualAccessibility no app (Electron passa a mostrar a tela inteira); já é automático em apps Electron, desligue com autoAx:false | app |
 | ocr | print + Vision (pt-BR e en-US); devolve texto, frame e center de cada linha em pontos da tela | app/window, screen:true, region:[x,y,w,h], fast:true |
 | click_at | clique em x,y (pontos da tela). Plano B para apps sem AX | button:"right", clicks:2 |
+| numbered_screenshot | print da janela (ou da tela, com screen:true) com os elementos clicáveis numerados. Usa a árvore AX: botões, links, campos, caixas, menus pop-up, sliders, abas e outros elementos com AXPress. Deixa de fora o que está desabilitado, fora da janela, coberto ou repetido. Salva o PNG anotado em ~/.grokbot-tmp/cliques-numerados.png e o mapa em ~/.grokbot-tmp/cliques-numerados.json, e devolve a lista (number, role, text, path, cx, cy, rect) em pontos da tela | app/window, screen:true, out, map, limit (150) |
+| click_number | clica no centro (cx, cy) do item number do último mapa salvo. dry:true só mostra onde clicaria | number, map, doubleClick:true ou clicks:2, button:"right", dry:true |
 | sleep | espera ms | |
 
 ## Exemplos
@@ -94,6 +96,14 @@ OCR de uma janela e clique no texto achado (use o center devolvido):
 ./macax '{"action":"ocr","app":"Ajustes"}'
 ./macax '{"action":"click_at","x":176,"y":429}'
 ~~~
+
+Cliques numerados:
+~~~
+./macax --pretty '{"action":"numbered_screenshot","app":"Finder"}'
+open ~/.grokbot-tmp/cliques-numerados.png
+./macax '{"action":"click_number","number":3}'
+~~~
+O mapa vale enquanto a janela não mudar de lugar nem de conteúdo; se mudou, rode numbered_screenshot de novo. Também dá para usar pelo ui.sh: `ui.sh numerar` e `ui.sh clicar-numero 3`.
 
 ## Limites conhecidos
 
@@ -125,3 +135,13 @@ Depois de type, o macax lê o AXValue do elemento focado e devolve:
 - ok:false (erro) quando o campo expõe o valor mas o texto não está lá, com o final do valor lido. O texto já foi enviado para o app, então confira a tela antes de repetir.
 
 Limites: a conferência só vale para elementos com AXValue como texto ou número, e apps que atualizam o valor com atraso maior que 400 ms podem dar falso erro (use verify:false). Tab dentro do texto de type não muda de célula: para mudar de célula use key tab, de preferência com expectFocusChange:true.
+
+## Digitar em painéis Abrir/Salvar e diálogos
+
+- `type` e `key` agora tratam o diálogo ou painel aberto do app como o alvo: quando o pedido traz `app` e não diz `allowDialog`, eles usam `allowDialog:true`, então um painel Abrir/Salvar ou um diálogo na frente não é mais tratado como bloqueio. Para as outras ações, a regra antiga continua.
+- As teclas vão pelo HID do sistema quando o app alvo está na frente (inclusive dentro dos painéis Abrir/Salvar, que rodam em outro processo e ignoram o envio direto ao app). Se o app alvo não está na frente, continua indo direto para o app.
+- Se o texto digitado não aparecer no campo (os painéis Abrir/Salvar ignoram a digitação Unicode), o `type` tenta de novo colando com Cmd+V e depois restaura o conteúdo anterior da área de transferência. Se o foco estiver numa lista do painel, ele leva o foco para o campo de texto do painel antes de colar. A resposta traz `"method":"paste"` quando usou a colagem.
+- `key` aceita também `"key"` com `"modifiers":["cmd","shift"]`, e nomes como `arrowup`, `arrowdown`, `arrowleft`, `arrowright` e `del`.
+- `open_app` agora traz o app para a frente (desligue com `activate:false`) e, se a janela não aparecer, pede ao app para reabrir a janela uma vez.
+- Janelas: se o app não lista `AXWindows`, o macax usa a janela em foco, a principal ou as janelas filhas do app.
+- Cliques numerados: se houver um diálogo, folha (AXSheet) ou painel Abrir/Salvar aberto, `numbered_screenshot` numera os elementos desse modal, e não os da janela de trás. O mapa diz `"modal":true`.

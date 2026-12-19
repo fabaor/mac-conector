@@ -106,6 +106,8 @@ Reads or uses the window that is in front.
 
 `ativar` brings an app to the front. Use it before clicking, so you don't hit another window.
 
+`ui.sh numerar` takes a screenshot of the front window with the clickable elements numbered, and `ui.sh clicar-numero <N>` clicks item `N`. Both use `macax` (it must be compiled); with an app name, `ui.sh numerar "Finder"` uses that app's window.
+
 ### `senha.sh`
 
 Uses a password that **you yourself** stored in the macOS Keychain and, only when you ask, types it into the front field or uses it with `sudo`.
@@ -186,7 +188,15 @@ cd nativo
 | `enable_ax` | turns on full Accessibility in Electron apps (already automatic) |
 | `ocr` | reads on-screen text with Apple's Vision |
 | `click_at` | clicks a screen point (fallback for apps without Accessibility) |
+| `numbered_screenshot` | screenshot of the window with the clickable elements numbered; saves the image and the number map |
+| `click_number` | clicks item `number` from the latest numbered screenshot |
 | `sleep` | waits a few milliseconds |
+
+**What's new in macax**
+
+- **Numbered clicks:** `numbered_screenshot` saves a screenshot of the window with the clickable elements numbered (in `~/.grokbot-tmp/cliques-numerados.png`) and `click_number` clicks item `number`. If a dialog, sheet or Open/Save panel is open, it numbers the modal, not the window behind it.
+- **Open/Save panels:** `type` and `key` now work inside these panels and open dialogs. If the typed text does not go in, `type` pastes with Cmd+V and restores the clipboard.
+- `open_app` brings the app to the front (turn off with `activate:false`).
 
 **Batch.** Several steps in a single call. Top-level fields, such as `app`, are defaults for every step, and the batch stops at the first error (`stopOnError` is `true` by default):
 

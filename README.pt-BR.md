@@ -106,6 +106,8 @@ Lê ou usa a janela que está na frente.
 
 `ativar` traz um app para a frente. Use isso antes de clicar, para não acertar outra janela.
 
+`ui.sh numerar` tira um print da janela da frente com os elementos clicáveis numerados, e `ui.sh clicar-numero <N>` clica no item `N`. Os dois usam o `macax` (precisa estar compilado); com um nome de app, `ui.sh numerar "Finder"` usa a janela desse app.
+
 ### `senha.sh`
 
 Usa uma senha que **você mesmo** guardou no Chaveiro do macOS e, só quando você pedir, digita no campo da frente ou usa no `sudo`.
@@ -186,7 +188,15 @@ cd nativo
 | `enable_ax` | liga a Acessibilidade completa em apps Electron (já é automático) |
 | `ocr` | lê o texto da tela com o Vision da Apple |
 | `click_at` | clica em um ponto da tela (plano B para apps sem Acessibilidade) |
+| `numbered_screenshot` | print da janela com os elementos clicáveis numerados; salva a imagem e o mapa dos números |
+| `click_number` | clica no item `number` do último print numerado |
 | `sleep` | espera alguns milissegundos |
+
+**Novidades do macax**
+
+- **Cliques numerados:** `numbered_screenshot` salva um print da janela com os elementos clicáveis numerados (em `~/.grokbot-tmp/cliques-numerados.png`) e `click_number` clica no item `number`. Se houver um diálogo, folha ou painel Abrir/Salvar aberto, ele numera o modal, não a janela de trás.
+- **Painéis Abrir/Salvar:** `type` e `key` agora funcionam dentro desses painéis e de diálogos abertos. Se a digitação não entrar, o `type` cola com Cmd+V e restaura a área de transferência.
+- `open_app` traz o app para a frente (desligue com `activate:false`).
 
 **Lote (batch).** Vários passos numa chamada só. Os campos de fora, como `app`, valem de padrão para todos os passos, e o lote para no primeiro erro (`stopOnError` é `true` por padrão):
 
