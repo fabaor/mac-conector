@@ -215,6 +215,13 @@ Actions that change something (`press`, `type`, `key`, `click_at`, `menu` with `
 
 Details of each action, how to target an element, examples and known limits are in [`nativo/README.pt-BR.md`](nativo/README.pt-BR.md) (in Portuguese).
 
+
+### Dynamic Island, panic button and daily log (new)
+
+The [`ilha/`](ilha/README.pt-BR.md) folder (docs in Portuguese) adds the **Dynamic Island**: a pill at the top of the screen that only appears while a bot is acting, showing the bot name and the current action. It has a **Parar** (Stop) button and the global shortcut **⌘⇧.**, which turn on panic mode: while it is on, `macax` refuses every action until someone resumes. Every action is written to a local daily log in `~/.mac-conector/logs/YYYY-MM-DD.jsonl`, without typed text or passwords.
+
+`macax` also got a **smart `wait_for`**: it waits for an element to appear or disappear (`state: "disappear"`), checking the screen about every 130 ms and returning as soon as it happens, with `timeout_ms`. It works alone and inside `batch`, and stops immediately if panic is triggered while waiting.
+
 ## Security
 
 - **Never put passwords, tokens or keys in project files**, screenshots or chats. The password stays only in the Keychain.

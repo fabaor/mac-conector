@@ -399,20 +399,74 @@ func aFind(_ j: Json) throws -> Any {
     return ["count": r.hits.count, "truncated": r.truncated, "items": r.hits.map(hitJson)] as Json
 }
 
+struct PanicErr: Error {}
+
+func numField(_ j: Json, _ keys: [String]) -> Double? {
+    for k in keys { if let v = dbl(j, k) { return v } }
+    return nil
+}
+
+// Procura uma vez. Devolve o elemento (ou nil se nao existe / app ou janela ainda nao existe).
+func waitProbe(_ j: Json, byWindow: Bool) -> Hit? {
+    if byWindow {
+        guard let c = try? ctx(j) else { return nil }
+        let q = Query(role: nil, subrole: nil, text: str(j, "window"), exact: bool(j, "exact", false))
+        for (i, w) in axWindows(c.ax).enumerated() {
+            let inf = info(w)
+            if str(j, "window") == nil || matches(q, inf) { return Hit(el: w, path: "w\(i)", inf: inf) }
+        }
+        return nil
+    }
+    guard let r = try? search(j, limit: 1) else { return nil }
+    return r.hits.first
+}
+
 func aWaitFor(_ j: Json) throws -> Any {
-    guard query(j).any || str(j, "path") != nil else { throw MErr("informe role, title ou path") }
+    let roleN = str(j, "role").map(normRole)
+    let byWindow = roleN == "axwindow" || (!(query(j).any) && str(j, "path") == nil && str(j, "window") != nil)
+    guard query(j).any || str(j, "path") != nil || byWindow || str(j, "app") != nil else { throw MErr("informe role, title, text, window, path ou app") }
+    var jj = j
+    if roleN == "axwindow" && str(j, "window") == nil, let t = str(j, "title") ?? str(j, "text") { jj["window"] = t }
+    let byWin = byWindow || roleN == "axwindow"
+    if str(j, "app") != nil && !byWin && !query(j).any && str(j, "path") == nil {
+        // so app: espera o app ter alguma janela
+    }
+    let appOnly = str(j, "app") != nil && !byWin && !query(j).any && str(j, "path") == nil
+    let state = (str(j, "state") ?? (bool(j, "gone", false) ? "disappear" : "appear")).lowercased()
+    guard state == "appear" || state == "disappear" else { throw MErr("state deve ser \"appear\" ou \"disappear\"") }
+    let gone = state == "disappear"
+    let timeout = min(max(numField(j, ["timeout_ms", "timeoutMs"]) ?? 5000, 0), 30000)
+    let interval = min(max(numField(j, ["interval_ms", "intervalMs"]) ?? 130, 50), 2000)
     let t0 = nowMs()
-    let timeout = dbl(j, "timeoutMs") ?? 5000
-    let gone = bool(j, "gone", false)
-    var last = "nao apareceu"
+    var attempts = 0
     while true {
-        do {
-            let r = try search(j, limit: 1)
-            if gone { if r.hits.isEmpty { return ["gone": true, "waitedMs": r1(nowMs() - t0)] as Json } }
-            else if let h = r.hits.first { var d = hitJson(h); d["waitedMs"] = r1(nowMs() - t0); return d }
-        } catch let e as MErr { if gone { return ["gone": true, "waitedMs": r1(nowMs() - t0)] as Json }; last = e.description }
-        if nowMs() - t0 > timeout { throw MErr("timeout \(Int(timeout)) ms: \(gone ? "elemento ainda existe" : last)") }
-        usleep(40_000)
+        if panicActive() { throw PanicErr() }
+        attempts += 1
+        // deixa o NSWorkspace atualizar a lista de apps (sem isso, um app aberto durante a espera nunca aparece)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+        var hit: Hit?
+        if appOnly {
+            if let c = try? ctx(jj), let w = axWindows(c.ax).first { hit = Hit(el: w, path: "w0", inf: info(w)) }
+        } else {
+            hit = waitProbe(jj, byWindow: byWin)
+        }
+        let elapsed = r1(nowMs() - t0)
+        let done = gone ? hit == nil : hit != nil
+        if done {
+            var d: Json = ["found": hit != nil, "state": state, "elapsed_ms": elapsed, "attempts": attempts, "waitedMs": elapsed]
+            if gone { d["gone"] = true }
+            if let h = hit { var e = hitJson(h); if let f = e["frame"] as? [Int], f.count == 4 { e["center"] = [f[0] + f[2] / 2, f[1] + f[3] / 2] }; d["element"] = e; for (k, v) in e { d[k] = v } }
+            return d
+        }
+        if nowMs() - t0 >= timeout {
+            var d: Json = ["found": hit != nil, "state": state, "elapsed_ms": r1(nowMs() - t0), "attempts": attempts,
+                           "timeout": true, "timeout_ms": timeout,
+                           "reason": gone ? "o elemento ainda existe depois de \(Int(timeout)) ms" : "o elemento nao apareceu em \(Int(timeout)) ms"]
+            return d
+        }
+        // dorme em fatias curtas para reagir rapido ao panico
+        var left = interval
+        while left > 0 { let s = min(left, 50); usleep(UInt32(s * 1000)); left -= s; if panicActive() { throw PanicErr() } }
     }
 }
 
@@ -1209,6 +1263,99 @@ func aClickNumber(_ j: Json) throws -> Any {
     return d
 }
 
+
+// MARK: Ilha Dinamica + panico (mac-ilha)
+// Antes de cada acao, confere ~/.mac-conector/panic. Avisa a Ilha por socket Unix com limite de ~50 ms; se a Ilha
+// estiver fora do ar, grava o log do dia direto. Nunca registra texto digitado, teclas nem valores.
+let mcDir = NSHomeDirectory() + "/.mac-conector"
+func panicActive() -> Bool { FileManager.default.fileExists(atPath: mcDir + "/panic") }
+
+func ilhaBot(_ j: Json) -> String {
+    if let b = str(j, "bot"), !b.isEmpty { return b }
+    if let b = ProcessInfo.processInfo.environment["MAC_CONECTOR_BOT"], !b.isEmpty { return b }
+    return "Robô"
+}
+func shortLabel(_ s: String?, _ n: Int = 40) -> String {
+    guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return "" }
+    return s.count > n ? String(s.prefix(n)) + "…" : s
+}
+func ilhaDescribe(_ j: Json) -> String {
+    let a = str(j, "action") ?? ""
+    let alvo = shortLabel(str(j, "title") ?? str(j, "desc") ?? str(j, "name"))
+    let app = shortLabel(str(j, "app"), 30)
+    let em = app.isEmpty ? "" : " em " + app
+    switch a {
+    case "status": return "Checando permissões"
+    case "apps": return "Listando apps"
+    case "open_app": return "Abrindo " + (app.isEmpty ? "app" : app)
+    case "windows": return "Lendo janelas" + em
+    case "tree": return "Lendo tela" + em
+    case "find": return alvo.isEmpty ? "Procurando na tela" + em : "Procurando \"" + alvo + "\"" + em
+    case "press": return alvo.isEmpty ? "Clicando" + em : "Clicando em \"" + alvo + "\""
+    case "focus": return alvo.isEmpty ? "Focando" + em : "Focando \"" + alvo + "\""
+    case "type": return "Digitando" + em
+    case "key": return "Apertando tecla" + em
+    case "menu": return "Usando menu" + em
+    case "wait_for":
+        let alvoW = alvo.isEmpty ? shortLabel(str(j, "window")) : alvo
+        let some = (str(j, "state") ?? "").lowercased() == "disappear" || bool(j, "gone", false)
+        if alvoW.isEmpty { return (some ? "Aguardando sumir" : "Aguardando") + (em.isEmpty && alvoW.isEmpty && app.isEmpty ? " elemento" : em) }
+        return (some ? "Aguardando sumir " : "Aguardando ") + alvoW + em
+    case "ocr": return "Lendo texto da tela" + em
+    case "click_at", "click": return "Clicando na tela" + em
+    case "numbered_screenshot": return "Lendo tela numerada" + em
+    case "click_number": return int(j, "number").map { "Clicando no item \($0)" } ?? "Clicando em item numerado"
+    case "enable_ax": return "Ativando acessibilidade" + em
+    case "sleep": return "Aguardando"
+    default: return a.isEmpty ? "Ação" : a
+    }
+}
+func ilhaLogDirect(bot: String, action: String, status: String) {
+    let dir = mcDir + "/logs"
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let iso = ISO8601DateFormatter(); iso.timeZone = .current
+    let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd"; df.locale = Locale(identifier: "en_US_POSIX")
+    let o: Json = ["timestamp": iso.string(from: Date()), "bot": bot, "action": action, "status": status]
+    guard var d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]) else { return }
+    d.append(0x0A)
+    let p = dir + "/" + df.string(from: Date()) + ".jsonl"
+    if !FileManager.default.fileExists(atPath: p) { FileManager.default.createFile(atPath: p, contents: nil, attributes: [.posixPermissions: 0o600]) }
+    if let fh = FileHandle(forWritingAtPath: p) { fh.seekToEndOfFile(); fh.write(d); fh.closeFile() }
+}
+// envia uma linha JSON ao socket da Ilha; retorna false se nao conseguiu. Limite total ~50 ms.
+func ilhaSend(_ req: Json) -> Bool {
+    let path = mcDir + "/ilha.sock"
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    if fd < 0 { return false }
+    defer { close(fd) }
+    var tv = timeval(tv_sec: 0, tv_usec: 50_000)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+    var addr = sockaddr_un(); addr.sun_family = sa_family_t(AF_UNIX)
+    let bytes = Array(path.utf8)
+    if bytes.count >= MemoryLayout.size(ofValue: addr.sun_path) { return false }
+    withUnsafeMutableBytes(of: &addr.sun_path) { buf in for (i, b) in bytes.enumerated() { buf[i] = b }; buf[bytes.count] = 0 }
+    let ok = withUnsafePointer(to: &addr) { p in p.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+    if ok != 0 { return false }
+    guard var out = try? JSONSerialization.data(withJSONObject: req) else { return false }
+    out.append(0x0A)
+    let n = out.withUnsafeBytes { write(fd, $0.baseAddress, out.count) }
+    if n <= 0 { return false }
+    var buf = [UInt8](repeating: 0, count: 2048)
+    _ = read(fd, &buf, buf.count) // espera a resposta (ate 50 ms) para a Ilha nao perder o aviso quando o macax sai
+    return true
+}
+func ilhaNotify(_ j: Json, status: String, show: Bool) {
+    let bot = ilhaBot(j), action = ilhaDescribe(j)
+    var req: Json = ["cmd": show ? "show" : "log", "bot": bot, "action": action, "status": status]
+    if show {
+        var ttl = 5.0
+        if str(j, "action") == "wait_for" { ttl = min(max(numField(j, ["timeout_ms", "timeoutMs"]) ?? 5000, 0), 30000) / 1000 + 2 }
+        req["ttl"] = ttl
+    }
+    if !ilhaSend(req) { ilhaLogDirect(bot: bot, action: action, status: status) }
+}
+
 // MARK: despacho
 let handlers: [String: (Json) throws -> Any] = [
     "status": aStatus, "apps": aApps, "open_app": aOpenApp, "windows": aWindows, "tree": aTree, "find": aFind, "press": aPress,
@@ -1221,14 +1368,35 @@ func runStep(_ j: Json) -> Json {
     let t0 = nowMs()
     let a = str(j, "action") ?? ""
     var out: Json = ["action": a]
+    if panicActive() {
+        ilhaNotify(j, status: "blocked", show: true)
+        out["ok"] = false
+        out["panic"] = true
+        out["error"] = "Pausado pelo botão de pânico no Mac. Use resume para retomar."
+        out["ms"] = r1(nowMs() - t0)
+        return out
+    }
+    ilhaNotify(j, status: "running", show: true)
     do {
         guard let h = handlers[a] else { throw MErr(a.isEmpty ? "falta action" : "acao desconhecida: \(a)") }
         out["data"] = try h(j)
         out["ok"] = true
+    } catch is PanicErr {
+        out["ok"] = false
+        out["panic"] = true
+        out["error"] = "Pausado pelo botão de pânico no Mac. Use resume para retomar."
     } catch {
         out["ok"] = false
         out["error"] = (error as? MErr)?.description ?? "\(error)"
     }
+    var endStatus = (out["ok"] as? Bool) == true ? "ok" : "error"
+    if let d = out["data"] as? Json, (d["timeout"] as? Bool) == true {
+        out["ok"] = false
+        out["error"] = "timeout: " + (d["reason"] as? String ?? "")
+        endStatus = "timeout"
+    }
+    if (out["panic"] as? Bool) == true { endStatus = "blocked" }
+    ilhaNotify(j, status: endStatus, show: false)
     out["ms"] = r1(nowMs() - t0)
     return out
 }

@@ -42,6 +42,21 @@ Lote (batch): vários passos numa chamada só. Campos de fora (como app) valem d
 
 Resposta do lote: {"action":"batch","ok","ms","stoppedAt"?,"steps":[...]}. Código de saída 0 se tudo deu certo, 1 se algo falhou, 2 se o JSON é inválido.
 
+## wait_for (espera inteligente)
+
+~~~
+./macax '{"action":"wait_for","app":"Calculator","role":"button","title":"Igual a","timeout_ms":5000}'
+./macax '{"action":"wait_for","app":"Calculator","role":"window","state":"disappear"}'
+~~~
+
+- app: opcional; sem app, usa o app da frente.
+- Criterios: role (AXButton ou button), title ou text (procura em titulo, descricao, valor, id e ajuda), subrole, window (titulo da janela), path, index, exact (padrao false: trecho, sem diferenciar maiusculas/acentos). Com role "window" (ou so window), espera a janela. So com app, espera o app ter alguma janela.
+- state: "appear" (padrao) ou "disappear". gone:true continua valendo como disappear.
+- timeout_ms: padrao 5000, maximo 30000 (timeoutMs tambem aceito). interval_ms: padrao 130, minimo 50.
+- Se o botao de panico for acionado durante a espera, o wait_for para na hora (em ate ~50 ms) com ok:false, panic:true.
+- Resposta em data: found, state, elapsed_ms, attempts; quando achou, element (role, title/desc, frame, path...) e os mesmos campos do elemento no nivel de cima (compatibilidade). Em timeout: ok:false, timeout:true, reason.
+- Avisa a Ilha Dinamica: "Aguardando ..." no inicio (fica visivel durante a espera) e o resultado no fim (ok, timeout ou blocked).
+
 ## Como apontar para um elemento
 
 - app: nome (como aparece no Dock, ex.: Notas, Editor de Texto), nome do arquivo (System Settings), bundle id (com.apple.Notes) ou pid. Sem app, usa o app da frente.
@@ -66,7 +81,7 @@ Resposta do lote: {"action":"batch","ok","ms","stoppedAt"?,"steps":[...]}. Códi
 | type | digita texto (Unicode) no app indicado ou no que está em foco; com app, minimiza o que estiver na frente e confere o texto depois (veja "Segurança de foco e conferência") | verify:false pula a conferência; checkFocus, expectWindow, allowDialog (abaixo). Só em documento rascunho que você criou |
 | key | atalho: cmd+shift+n, return, escape, tab, left, f5... | app opcional (com app, minimiza o que estiver na frente antes). Devolve focusChanged; expectFocusChange:true dá erro se o foco não mudou de elemento |
 | menu | sem path lista a barra; path lista o submenu | press:true executa o item (cuidado) |
-| wait_for | espera um elemento aparecer | timeoutMs (5000), gone:true espera sumir |
+| wait_for | espera inteligente: confere a árvore de acessibilidade a cada interval_ms até o elemento aparecer (ou sumir) e volta na hora. Funciona também dentro de batch e respeita o botão de pânico da Ilha | veja "wait_for" abaixo |
 | enable_ax | liga AXManualAccessibility no app (Electron passa a mostrar a tela inteira); já é automático em apps Electron, desligue com autoAx:false | app |
 | ocr | print + Vision (pt-BR e en-US); devolve texto, frame e center de cada linha em pontos da tela | app/window, screen:true, region:[x,y,w,h], fast:true |
 | click_at | clique em x,y (pontos da tela). Plano B para apps sem AX | button:"right", clicks:2 |

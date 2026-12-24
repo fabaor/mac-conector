@@ -215,6 +215,13 @@ As ações que mudam alguma coisa (`press`, `type`, `key`, `click_at`, `menu` co
 
 Detalhes de cada ação, como apontar para um elemento, exemplos e limites conhecidos estão em [`nativo/README.pt-BR.md`](nativo/README.pt-BR.md).
 
+
+### Ilha Dinâmica, botão de pânico e log diário (novo)
+
+A pasta [`ilha/`](ilha/README.pt-BR.md) traz a **Ilha Dinâmica**: uma pílula no topo da tela que só aparece quando um robô está agindo, mostrando o nome do robô e a ação atual. Ela tem um botão **Parar** e o atalho global **⌘⇧.**, que ligam o modo pânico: enquanto ele estiver ligado, o `macax` recusa qualquer ação até alguém retomar. Cada ação fica registrada num log local diário em `~/.mac-conector/logs/AAAA-MM-DD.jsonl`, sem texto digitado nem senhas.
+
+O `macax` também ganhou o **`wait_for` inteligente**: espera um elemento aparecer ou sumir (`state: "disappear"`), conferindo a tela a cada ~130 ms e voltando assim que acontece, com `timeout_ms`. Funciona sozinho e dentro de `batch`, e para na hora se o pânico for acionado durante a espera.
+
 ## Segurança
 
 - **Nunca coloque senhas, tokens ou chaves em arquivos** do projeto, prints ou chats. A senha fica só no Chaveiro.
